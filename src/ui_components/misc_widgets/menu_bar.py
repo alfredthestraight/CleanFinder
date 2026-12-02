@@ -52,6 +52,26 @@ class folder_picker:
                                             folder, Qt.ItemDataRole.EditRole)
 
 
+class app_picker:
+    """Opens a file dialog on /Applications for choosing an .app (e.g. the default terminal
+    app) and writes the chosen bundle's path into the row's Value cell."""
+    def __init__(self, row: int, styles_tbl: QTableView):
+        self.row = row
+        self.styles_tbl = styles_tbl
+
+    def __call__(self):
+        current = str(self.styles_tbl.model().index(self.row, 2).data(Qt.ItemDataRole.EditRole))
+        start_dir = os.path.dirname(current) if os.path.isdir(os.path.dirname(current)) \
+            else '/Applications'
+        # The native macOS dialog treats an .app bundle as one selectable file, so a
+        # plain open-file dialog filtered to *.app is enough.
+        app_path, _ = QFileDialog.getOpenFileName(None, "Choose an app", start_dir,
+                                                  "Applications (*.app)")
+        if app_path:
+            self.styles_tbl.model().setData(self.styles_tbl.model().index(self.row, 2),
+                                            app_path, Qt.ItemDataRole.EditRole)
+
+
 class font_picker:
     def __init__(self, row: int, styles_tbl: QTableView):
         self.row = row
@@ -486,6 +506,9 @@ class MebuBarManager(QMainWindow):
             elif self.config_data.loc[i, 'config_keys_path'][0] == 'DEFAULT_PATH':
                 btn.setIcon(QIcon(get_full_icon_path('_symlink_dir_')))
                 btn.clicked.connect(folder_picker(i, self.styles_table))
+            elif self.config_data.loc[i, 'config_keys_path'][0] == 'DEFAULT_TERMINAL_APP':
+                btn.setIcon(QIcon(get_full_icon_path('_symlink_dir_')))
+                btn.clicked.connect(app_picker(i, self.styles_table))
             elif self.config_data.loc[i, 'Feature'] == 'Font':
                 btn.setIcon(QIcon(get_full_icon_path('_font_picker_')))
                 btn.clicked.connect(font_picker(i, self.styles_table))

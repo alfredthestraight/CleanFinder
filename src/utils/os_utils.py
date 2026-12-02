@@ -1220,10 +1220,23 @@ def run_file_in_terminal(item_path: str, app_name: str = None):
         return -1
 
 
-def open_path_in_terminal(item_path: str):
+def _is_apple_terminal(app_path: str) -> bool:
+    """True when app_path is (or names) macOS's own Terminal.app."""
+    if not app_path:
+        return True
+    return os.path.basename(os.path.normpath(app_path)) in ('Terminal', 'Terminal.app')
+
+
+def open_path_in_terminal(item_path: str, terminal_app: str = None):
     """
-    Opens the macOS Terminal at the specified path.
+    Opens a terminal at the specified path.
     If the path is a file, it opens the terminal in the file's parent directory.
+
+    terminal_app is the app to use (a path like /Applications/iTerm.app, or an app name);
+    when omitted it is the "Default terminal app" setting (conf.DEFAULT_TERMINAL_APP).
+    macOS's Terminal keeps the AppleScript route (a new window that has already run `cd`);
+    any other app gets the folder through `open -a <app> <folder>`, which iTerm, Warp,
+    Ghostty etc. answer by opening a new window in that folder.
     """
     # 1. Expand paths like '~' and get the absolute path
     abs_path = os.path.abspath(os.path.expanduser(item_path))
@@ -1235,6 +1248,21 @@ def open_path_in_terminal(item_path: str):
         target_dir = abs_path
     else:
         raise FileNotFoundError(f"The path '{item_path}' does not exist.")
+
+    if terminal_app is None:
+        terminal_app = conf.DEFAULT_TERMINAL_APP
+    terminal_app = os.path.expanduser(str(terminal_app or '').strip())
+
+    # A configured app path that no longer exists (app deleted, typo in the config dialog)
+    # falls back to Terminal rather than doing nothing.
+    if os.sep in terminal_app and not os.path.exists(terminal_app):
+        logger.warning(f"Default terminal app '{terminal_app}' not found - using Terminal")
+        terminal_app = ''
+
+    if not _is_apple_terminal(terminal_app):
+        logger.info(f"open_path_in_terminal {target_dir} with {terminal_app}")
+        subprocess.run(["open", "-a", terminal_app, target_dir], check=True)
+        return
 
     # 3. Construct AppleScript to open Terminal and change directory
     # shlex.quote ensures spaces and special characters in the path are safely escaped

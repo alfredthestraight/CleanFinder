@@ -467,20 +467,21 @@ class ItemsZipThread(QThread):
 
     def _entries_to_write(self, item_paths: list[str], recursive: bool):
         """
-        Yields (path on disk, name inside the archive) in the order they are written. The name is
-        None where zipfile's default should be used.
+        Yields (path on disk, name inside the archive) in the order they are written.
 
-        Kept exactly as it has always been: a selected item goes in under its own basename, while
-        everything found underneath it goes in under the name zipfile derives from the full path.
-        The two are inconsistent, but changing that would change the layout of every archive the
-        app has ever produced.
+        Every name is relative to the selected item's parent folder, so zipping
+        /a/b/Photos gives Photos/, Photos/x.jpg, Photos/sub/y.jpg - never a/b/Photos/...
+        (zipfile's default name is the full path minus the leading "/").
         """
         for item_path in item_paths:
+            item_path = os.path.normpath(item_path)
+            parent_dir = os.path.dirname(item_path)
             yield item_path, os.path.basename(item_path)
-            if recursive:
+            if recursive and os.path.isdir(item_path):
                 for root, dirs, files in os.walk(item_path):
-                    for name in files + dirs:
-                        yield os.path.join(root, name), None
+                    for name in dirs + files:
+                        entry_path = os.path.join(root, name)
+                        yield entry_path, os.path.relpath(entry_path, parent_dir)
 
     def _discard_partial_archive(self, zip_dest_file_path: str):
         """Removes the half-written archive of a cancelled zip, so a cancel leaves nothing
@@ -495,15 +496,12 @@ class ItemsZipThread(QThread):
         """Returns 1 zipped, -1 error, -2 cancelled (partial archive removed)."""
         cancelled = False
         try:
-            with zipfile.ZipFile(zip_dest_file_path, 'w') as zipf:
+            with zipfile.ZipFile(zip_dest_file_path, 'w', compression=zipfile.ZIP_DEFLATED) as zipf:
                 for path, arcname in self._entries_to_write(item_paths, recursive):
                     if self._forced_to_stop:
                         cancelled = True
                         break
-                    if arcname is None:
-                        zipf.write(path)
-                    else:
-                        zipf.write(path, arcname)
+                    zipf.write(path, arcname)
         except Exception:
             # Without this the reason was lost: the caller only ever saw -1
             logger.exception(f"ItemsZipThread failed to zip into {zip_dest_file_path}")

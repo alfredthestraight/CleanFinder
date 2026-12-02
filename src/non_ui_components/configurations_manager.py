@@ -10,6 +10,9 @@ from src.shared.locations import ICONS_DIR, BASE_ICONS_DIR
 HEADER_VALUE_TYPE = 'header'
 HEADER_CONFIG_KEYS_PATH = '__header__'
 
+# The app "Open path in terminal" uses unless the user picks another one (e.g. iTerm).
+DEFAULT_TERMINAL_APP_PATH = '/System/Applications/Utilities/Terminal.app'
+
 
 def is_string_rgb(s):
     if type(s) != str:
@@ -143,6 +146,11 @@ class ConfigurationsManager:
         self.TREE_ROW_HEIGHT = font_row_heights["TREE_ROW_HEIGHT"]
         
         self.DATE_FORMAT = self.config["DATE_FORMAT"]
+        # App that "Open path in terminal" opens the folder in (Terminal, iTerm, ...).
+        # setdefault (not .get) so the Edit configurations dialog, which reads self.config
+        # directly, also finds the key in config files written before it existed.
+        self.DEFAULT_TERMINAL_APP = self.config.setdefault("DEFAULT_TERMINAL_APP",
+                                                           DEFAULT_TERMINAL_APP_PATH)
         
 
         
@@ -423,6 +431,7 @@ class ConfigurationsManager:
                 "BOTTOM_STRIP_COLOR": "rgb(255, 255, 255)",
             },
             "DATE_FORMAT": "%Y/%m/%d %H:%M",
+            "DEFAULT_TERMINAL_APP": DEFAULT_TERMINAL_APP_PATH,
             "icons": {
                 "BACKWARD_ICON_NAME": "_back_arrow_",
                 "FORWARD_ICON_NAME": "_forward_arrow_",
@@ -613,6 +622,9 @@ class ConfigurationsManager:
         elif att == 'LAST_ICON_SELECTION_DIR':
             if not isinstance(new_att_value, str):
                 return
+        elif att == 'DEFAULT_TERMINAL_APP':
+            if not isinstance(new_att_value, str):
+                return
         elif att == 'DATE_FORMAT':
             try:
                 datetime.datetime.today().strftime(str(new_att_value))
@@ -681,6 +693,7 @@ class ConfigurationsManager:
         user_styles = [
             {"config_keys_path": ["DEFAULT_PATH"], "display_text": "Default path when opening new window"},
             {"config_keys_path": ["DATE_FORMAT"], "display_text": "Date format"},
+            {"config_keys_path": ["DEFAULT_TERMINAL_APP"], "display_text": "Default terminal app"},
             {"config_keys_path": ["SHOW_HIDDEN_ITEMS"], "display_text": "Show hidden items"},
             {"config_keys_path": ["NEW_FOLDER_NAME_TEMPLATE"], "display_text": "New folder name template"},
             {"config_keys_path": ["MULTISELECT_MODIFIER"], "display_text": "Multiselect modifier key (command / control / option / shift)"},
