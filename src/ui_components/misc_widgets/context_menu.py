@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QMenu
 from src.utils.utils import configure_context_menu, add_actions_to_context_menu
 from src.utils.file_explorer_utils import change_items_names_case, open_file_as_app
 from src.utils.os_utils import open_path_in_terminal, \
-    get_apps_capable_of_opening_file, get_app_display_name
+    get_apps_capable_of_opening_file, get_open_with_menu_labels
 
 
 # Wide enough for real app names ("Numbers Creator Studio"), unlike the 150px main menu.
@@ -102,10 +102,10 @@ class ContextMenuDelegate:
         # The apps depend on the clicked item's type, so the entries are rebuilt on every
         # right-click even though the submenu container itself is reused.
         self.open_with_submenu.clear()
-        apps_list = [{"menu_item_name": get_app_display_name(app_path),
+        apps_list = [{"menu_item_name": label,
                       "associated_method": OpenWithAppWrapper(self.file_exp_obj,
                                                               item_full_path, app_path)}
-                     for app_path in app_paths]
+                     for app_path, label in zip(app_paths, get_open_with_menu_labels(app_paths))]
         apps_list.append({"menu_item_name": "SEP"})  # Separating line
         apps_list.append({"menu_item_name": "Other app...",
                           "associated_method":

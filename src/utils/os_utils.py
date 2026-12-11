@@ -19,7 +19,7 @@ from os import listdir
 from os.path import isfile, join
 import LaunchServices as ls
 from Foundation import (NSURL, NSURLLocalizedTypeDescriptionKey, NSURLEffectiveIconKey,
-                        NSURLIsHiddenKey)
+                        NSURLIsHiddenKey, NSBundle)
 from AppKit import NSBitmapImageRep, NSWorkspace
 import io
 # See other item details available in:
@@ -297,13 +297,14 @@ def get_apps_capable_of_opening_file(path: str) -> list[str]:
         workspace = NSWorkspace.sharedWorkspace()
         app_paths = [str(app_url.path())
                      for app_url in (workspace.URLsForApplicationsToOpenURL_(url) or [])]
+        default_app_url = workspace.URLForApplicationToOpenURL_(url)
+        default_app_path = str(default_app_url.path()) if default_app_url is not None else None
+        app_paths = drop_copies_with_same_name_and_version(app_paths, default_app_path)
         app_paths.sort(key=lambda app_path: get_app_display_name(app_path).lower())
 
         # URLsForApplicationsToOpenURL_ does not promise any particular order, so the default
         # app is looked up separately and moved to the front.
-        default_app_url = workspace.URLForApplicationToOpenURL_(url)
-        if default_app_url is not None:
-            default_app_path = str(default_app_url.path())
+        if default_app_path is not None:
             if default_app_path in app_paths:
                 app_paths.remove(default_app_path)
             app_paths.insert(0, default_app_path)
@@ -317,6 +318,74 @@ def get_app_display_name(app_path: str) -> str:
     """'/Applications/Microsoft Word.app' -> 'Microsoft Word'."""
     name = os.path.basename(app_path.rstrip(os.sep))
     return name[:-4] if name.lower().endswith('.app') else name
+
+
+def get_app_bundle_version(app_path: str):
+    """The version an app declares in its Info.plist (e.g. '0.21.0'), or None if unreadable."""
+    try:
+        bundle = NSBundle.bundleWithPath_(app_path)
+        info = bundle.infoDictionary() if bundle is not None else None
+        if not info:
+            return None
+        version = info.get("CFBundleShortVersionString") or info.get("CFBundleVersion")
+        return str(version) if version else None
+    except Exception:
+        logger.exception(f"get_app_bundle_version failed for {app_path}")
+        return None
+
+
+def _paths_whose_display_name_repeats(app_paths: list[str]) -> set[str]:
+    names = [get_app_display_name(app_path).lower() for app_path in app_paths]
+    return {app_path for app_path, name in zip(app_paths, names) if names.count(name) > 1}
+
+
+def drop_copies_with_same_name_and_version(app_paths: list[str], default_app_path,
+                                           get_version: Callable = None) -> list[str]:
+    """Keep one path per (app name, version), so the "Open with" menu has no identical entries.
+
+    Several copies of one app can be registered with macOS (e.g. the installed one plus copies
+    inside still-mounted installer disk images). Copies with the same name but different
+    versions are all kept, since the menu tells them apart by version. Among copies with the
+    same name and version, the one kept is: the default app for the file if it is one of them,
+    else the first one not under /Volumes/, else the first. Original order is preserved.
+    """
+    get_version = get_version or get_app_bundle_version
+    repeated = _paths_whose_display_name_repeats(app_paths)
+    groups = {}
+    for app_path in app_paths:
+        if app_path in repeated:
+            key = (get_app_display_name(app_path).lower(), get_version(app_path))
+        else:
+            key = (app_path,)
+        groups.setdefault(key, []).append(app_path)
+
+    paths_to_keep = set()
+    for copies in groups.values():
+        if default_app_path in copies:
+            paths_to_keep.add(default_app_path)
+        else:
+            not_on_mounted_volume = [p for p in copies if not p.startswith('/Volumes/')]
+            paths_to_keep.add((not_on_mounted_volume or copies)[0])
+    return [app_path for app_path in app_paths if app_path in paths_to_keep]
+
+
+def get_open_with_menu_labels(app_paths: list[str], get_version: Callable = None) -> list[str]:
+    """One "Open with" menu label per app path, in the same order.
+
+    Like Finder: an app whose name appears once is shown by name ('WordCraft'); when the name
+    appears more than once each copy is shown with its version ('WordCraft (0.21.0)').
+    """
+    get_version = get_version or get_app_bundle_version
+    repeated = _paths_whose_display_name_repeats(app_paths)
+    labels = []
+    for app_path in app_paths:
+        label = get_app_display_name(app_path)
+        if app_path in repeated:
+            version = get_version(app_path)
+            if version:
+                label = f"{label} ({version})"
+        labels.append(label)
+    return labels
 
 
 def resolve_typed_path(typed_path: str):
