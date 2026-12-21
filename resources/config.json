@@ -3,7 +3,7 @@
       "FILE_EXPLORER_ALTERNATING_ROW_COLORS": "N",
       "FILE_EXPLORER_SHOW_ROW_NUMBERS": "N",
       "FOLDERS_ALWAYS_ABOVE_FILES": "Y",
-      "SHOW_HIDDEN_ITEMS": "N",
+      "SHOW_HIDDEN_ITEMS": "Y",
       "DUAL_PANE_MODE": "N",
       "SEARCH_CASE_SENSITIVE": "N",
       "SEARCH_CURRENT_DIR_ONLY": "N",
@@ -62,6 +62,7 @@
             "BOTTOM_STRIP_COLOR": "rgb(255, 255, 255)"
       },
       "DATE_FORMAT": "%Y/%m/%d %H:%M",
+      "DEFAULT_TERMINAL_APP": "/Applications/iTerm.app",
       "icons": {
             "BACKWARD_ICON_NAME": "_back_arrow_",
             "FORWARD_ICON_NAME": "_forward_arrow_",
@@ -207,11 +208,12 @@
       "WINDOW_HEIGHT": 758,
       "TOP_TOOLBAR_HEIGHT": 200,
       "BOTTOM_TOOLBAR_HEIGHT": 24,
-      "FILE_EXPLORER_WIDTH": 674,
-      "LEFT_PANE_WIDTH": 149,
+      "FILE_EXPLORER_WIDTH": 893,
+      "LEFT_PANE_WIDTH": 246,
+      "LEFT_PANE_SPLIT_HEIGHTS": null,
       "SHOW_LEFT_PANE": "Y",
       "FILE_EXPLORER_COL_WIDTH_1": 316,
       "FILE_EXPLORER_COL_WIDTH_2": 174,
       "FILE_EXPLORER_COL_WIDTH_3": 90,
-      "FILE_EXPLORER_COL_WIDTH_4": 74
+      "FILE_EXPLORER_COL_WIDTH_4": 303
 }

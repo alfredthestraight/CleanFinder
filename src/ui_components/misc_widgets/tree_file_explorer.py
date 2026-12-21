@@ -141,6 +141,9 @@ class TreeFileExplorer(QTreeView):
         return folders
 
     def handle_clicked(self, index):
+        # Highlight the folder only while the mouse button is down, like a clicked bookmark (see
+        # ui.favs_table_clicked). The current index is kept, so arrow keys continue from it.
+        self.clearSelection()
         clicked_path = get_full_path_from_index(index)
         logger.info('Tree click: ' + clicked_path)
         if clicked_path != self.encompassing_ui.file_explorer.pandasModel.path:

@@ -34,6 +34,15 @@ def is_string_rgb(s):
     return True
 
 
+def is_valid_split(heights):
+    # Two non-negative numbers that are not both 0. bool is excluded by name because
+    # python counts it as an int.
+    return (isinstance(heights, list) and len(heights) == 2
+            and all(isinstance(h, (int, float)) and not isinstance(h, bool) and h >= 0
+                    for h in heights)
+            and sum(heights) > 0)
+
+
 class ConfigurationsManager:
 
     def __init__(self, config_file_path):
@@ -177,6 +186,10 @@ class ConfigurationsManager:
         self.FILE_EXPLORER_SHOW_ROW_NUMBERS = self.config["FILE_EXPLORER_SHOW_ROW_NUMBERS"]
         self.FILE_EXPLORER_WIDTH = self.config['FILE_EXPLORER_WIDTH']
         self.LEFT_PANE_WIDTH = self.config['LEFT_PANE_WIDTH']
+        # [bookmarks height, folder tree height] as the user last dragged the divider between
+        # them. None means it was never dragged, and Qt then picks the split.
+        split_heights = self.config.get("LEFT_PANE_SPLIT_HEIGHTS")
+        self.LEFT_PANE_SPLIT_HEIGHTS = split_heights if is_valid_split(split_heights) else None
         # Whether the left pane (favorites + folder tree) is shown. LEFT_PANE_WIDTH keeps
         # the user's chosen width either way, so hiding and re-showing gets it back.
         self.SHOW_LEFT_PANE = self.config.get("SHOW_LEFT_PANE", 'Y')
@@ -574,6 +587,7 @@ class ConfigurationsManager:
             "BOTTOM_TOOLBAR_HEIGHT": 200,
             "FILE_EXPLORER_WIDTH": 692,
             "LEFT_PANE_WIDTH": 203,
+            "LEFT_PANE_SPLIT_HEIGHTS": None,
             "SHOW_LEFT_PANE": 'Y',
             "FILE_EXPLORER_COL_WIDTH_1": 273,
             "FILE_EXPLORER_COL_WIDTH_2": 174,
@@ -621,6 +635,9 @@ class ConfigurationsManager:
                 pass
         elif att == 'LAST_ICON_SELECTION_DIR':
             if not isinstance(new_att_value, str):
+                return
+        elif att == 'LEFT_PANE_SPLIT_HEIGHTS':
+            if new_att_value is not None and not is_valid_split(new_att_value):
                 return
         elif att == 'DEFAULT_TERMINAL_APP':
             if not isinstance(new_att_value, str):

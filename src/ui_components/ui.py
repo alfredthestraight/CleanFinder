@@ -455,6 +455,7 @@ class ui(QtWidgets.QMainWindow):
         self.tree.expandToDepth(0)
         self.tree_area.addWidget(self.tree)
 
+        self.trees_subsplitter.splitterMoved.connect(self.save_left_pane_split)
         self.left_column_layout.addWidget(self.trees_subsplitter)
         self.subsplitter.addWidget(self.left_column)
 
@@ -1031,6 +1032,27 @@ class ui(QtWidgets.QMainWindow):
         self.subsplitter.setStretchFactor(1, 1)
         if num_panes > 1:
             self.panes_splitter.setSizes([conf.FILE_EXPLORER_WIDTH] * num_panes)
+        self.restore_left_pane_split()
+
+    def save_left_pane_split(self, *_):
+        """Remember where the user dragged the divider between the bookmarks and the tree.
+
+        Connected to splitterMoved, which fires only on a drag. Not part of
+        update_structure_in_config, because that also runs on every window resize, before
+        the splitter has been laid out again, and would store outdated heights.
+        """
+        sizes = self.trees_subsplitter.sizes()
+        conf.set_attr("LEFT_PANE_SPLIT_HEIGHTS",
+                      [sizes[self.trees_subsplitter.indexOf(self.favs_table_view)],
+                       sizes[self.trees_subsplitter.indexOf(self.tree)]])
+
+    def restore_left_pane_split(self):
+        if conf.LEFT_PANE_SPLIT_HEIGHTS is None:
+            return
+        # The splitter's first widget is the bookmarks title row (or the empty strip that
+        # replaces it). It has a fixed height, which must be passed: 0 would collapse it.
+        title_row_height = self.trees_subsplitter.widget(0).minimumHeight()
+        self.trees_subsplitter.setSizes([title_row_height, *conf.LEFT_PANE_SPLIT_HEIGHTS])
 
     def refresh_all_configurations(self):
         logger.info("ui.refresh_all_configurations")
