@@ -81,10 +81,12 @@ class LinksTable(DragAndDropFunctionality, QTableView):
         self._drop_target_row = -1
         self._dragged_file_paths = []
 
-        # Reordering the bookmarks by drag & drop: the row being dragged (-1 = none), and where
-        # it would land if dropped now, as the number of rows above the line that marks the
-        # place (-1 = no line).
+        # Reordering the bookmarks by drag & drop, or adding folders dragged from a file-explorer
+        # table: the bookmark row being dragged (-1 = none), whether the drag brings folders that
+        # are not bookmarked yet, and where the item would land if dropped now, as the number of
+        # rows above the line that marks the place (-1 = no line).
         self._dragged_row = -1
+        self._drag_has_new_folders = False
         self._drop_line_gap = -1
 
     def moveCursor(self, cursorAction, modifiers):
@@ -109,24 +111,48 @@ class LinksTable(DragAndDropFunctionality, QTableView):
         # Highlight the favorite the dragged files would be moved into
         self._set_drop_target_row(
             self._drop_target_row_at(e.position().toPoint()) if self._dragged_file_paths else -1)
-        is_reordering = e.source() is self and self._dragged_row >= 0
-        self._set_drop_line_gap(
-            self._drop_line_gap_at(e.position().toPoint()) if is_reordering else -1)
+        pos = e.position().toPoint()
+        if e.source() is self and self._dragged_row >= 0:
+            self._set_drop_line_gap(self._drop_line_gap_at(pos))
+        elif self._drag_has_new_folders:
+            self._set_drop_line_gap(self._insertion_gap_at(pos))
+        else:
+            self._set_drop_line_gap(-1)
         e.accept()
 
     def dragEnterEvent(self, event):
         source = event.source()
         paths = getattr(source, 'selected_items_paths', None) if source is not self else None
-        # Only files are moved into a favorite; folders keep being added to the favorites list
-        self._dragged_file_paths = [p for p in (paths or []) if not is_dir(p)]
+        # Only files are moved into a favorite; folders are added to the favorites list
+        folder_paths = [p for p in (paths or []) if is_dir(p)]
+        self._dragged_file_paths = [p for p in (paths or []) if p not in folder_paths]
+        # appendRow ignores a folder whose name is already in the list
+        existing_names = self.table._data.Name.to_list()
+        self._drag_has_new_folders = (
+            not self._is_title_table() and
+            any(os.path.basename(p) not in existing_names for p in folder_paths))
         event.setDropAction(Qt.DropAction.MoveAction)
         event.accept()
 
     def dragLeaveEvent(self, event):
         self._set_drop_target_row(-1)
         self._dragged_file_paths = []
+        self._drag_has_new_folders = False
         self._set_drop_line_gap(-1)
         super().dragLeaveEvent(event)
+
+    def _is_title_table(self) -> bool:
+        """The "Bookmarks" title is a LinksTable of its own, with one row whose Path is None."""
+        return self.table.rowCount(0) > 0 and self.path_at_row(0) is None
+
+    def _insertion_gap_at(self, pos) -> int:
+        """Where a new bookmark dropped at `pos` would be inserted: the boundary between rows
+        that is nearest to `pos`, as the number of rows above it."""
+        row = self.indexAt(pos).row()
+        if row < 0:
+            return self.table.rowCount(0)
+        is_in_lower_half = pos.y() >= self.rowViewportPosition(row) + self.rowHeight(row) / 2
+        return row + 1 if is_in_lower_half else row
 
     def _reorder_target_row_at(self, pos) -> int:
         """The row a dragged bookmark would have after being dropped at `pos`. The empty space
@@ -213,6 +239,7 @@ class LinksTable(DragAndDropFunctionality, QTableView):
         dragged_files = self._dragged_file_paths
         self._set_drop_target_row(-1)
         self._dragged_file_paths = []
+        self._drag_has_new_folders = False
         self._set_drop_line_gap(-1)
 
         source_model, target_model, selected_indexes = super(LinksTable, self).dropEvent(event)
@@ -224,14 +251,20 @@ class LinksTable(DragAndDropFunctionality, QTableView):
                 event.acceptProposedAction()
                 self.move_files_into_favorite(target_row, dragged_files)
             if selected_indexes:
+                insertion_gap = self._insertion_gap_at(event.position().toPoint())
                 for index in selected_indexes:
                     if index.isValid():
                         new_item_name = index.data()
                         new_item_path = os.path.join(source_model.path, index.data())
+                        previous_row_count = target_model.rowCount(0)
                         target_model.appendRow(new_item_name,
                                                new_item_path,
                                                get_full_icon_path(conf.FOLDER_ICON_NAME))
                         target_model._data.reset_index(drop=True, inplace=True)
+                        if target_model.rowCount(0) > previous_row_count:
+                            # appendRow adds at the end; move the new row to where the line was
+                            target_model.changeItemRow(previous_row_count, insertion_gap)
+                            insertion_gap += 1
                         self.update_config_file_favorites_dict()
             event.acceptProposedAction()
         elif type(event.source()).__name__ == "LinksTable":
