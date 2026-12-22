@@ -9,7 +9,9 @@ from src.shared.locations import DRAGGING_ICON, BASE_ICONS_DIR, ICONS_DIR, SYSTE
 from src.utils.utils import configure_context_menu, add_actions_to_context_menu, get_full_icon_path
 from src.shared.vars import conf_manager as conf
 from PySide6.QtCore import QMimeData
-from PySide6.QtGui import QPixmap, QDrag
+from PySide6.QtGui import QColor, QPainter, QPixmap, QDrag
+
+DROP_LINE_THICKNESS = 2
 
 
 class DragAndDropFunctionality():
@@ -79,6 +81,12 @@ class LinksTable(DragAndDropFunctionality, QTableView):
         self._drop_target_row = -1
         self._dragged_file_paths = []
 
+        # Reordering the bookmarks by drag & drop: the row being dragged (-1 = none), and where
+        # it would land if dropped now, as the number of rows above the line that marks the
+        # place (-1 = no line).
+        self._dragged_row = -1
+        self._drop_line_gap = -1
+
     def moveCursor(self, cursorAction, modifiers):
         # Keep arrow-key navigation on the column that holds the visible item text
         # (e.g. "Desktop", "Downloads"), so selection never lands on the empty spacer
@@ -101,6 +109,9 @@ class LinksTable(DragAndDropFunctionality, QTableView):
         # Highlight the favorite the dragged files would be moved into
         self._set_drop_target_row(
             self._drop_target_row_at(e.position().toPoint()) if self._dragged_file_paths else -1)
+        is_reordering = e.source() is self and self._dragged_row >= 0
+        self._set_drop_line_gap(
+            self._drop_line_gap_at(e.position().toPoint()) if is_reordering else -1)
         e.accept()
 
     def dragEnterEvent(self, event):
@@ -114,7 +125,43 @@ class LinksTable(DragAndDropFunctionality, QTableView):
     def dragLeaveEvent(self, event):
         self._set_drop_target_row(-1)
         self._dragged_file_paths = []
+        self._set_drop_line_gap(-1)
         super().dragLeaveEvent(event)
+
+    def _reorder_target_row_at(self, pos) -> int:
+        """The row a dragged bookmark would have after being dropped at `pos`. The empty space
+        below the last item means the last row."""
+        row = self.indexAt(pos).row()
+        return row if row >= 0 else self.table.rowCount(0) - 1
+
+    def _drop_line_gap_at(self, pos) -> int:
+        target_row = self._reorder_target_row_at(pos)
+        if target_row == self._dragged_row:
+            return -1
+        # Moving down, the item lands after the row under the cursor; moving up, before it
+        return target_row + 1 if target_row > self._dragged_row else target_row
+
+    def _set_drop_line_gap(self, gap: int):
+        if gap != self._drop_line_gap:
+            self._drop_line_gap = gap
+            self.viewport().update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._drop_line_gap < 0:
+            return
+        if self._drop_line_gap == 0:
+            boundary_y = self.rowViewportPosition(0)
+        else:
+            row_above = self._drop_line_gap - 1
+            boundary_y = self.rowViewportPosition(row_above) + self.rowHeight(row_above)
+        # Centered on the boundary between the two rows, but never outside the visible area
+        y = max(0, min(boundary_y - DROP_LINE_THICKNESS // 2,
+                       self.viewport().height() - DROP_LINE_THICKNESS))
+        painter = QPainter(self.viewport())
+        painter.fillRect(0, y, self.viewport().width(), DROP_LINE_THICKNESS,
+                         QColor(*conf.rgb_string_into_tuple(conf.LEFT_PANE_SEPARATOR_COLOR)))
+        painter.end()
 
     def _drop_target_row_at(self, pos) -> int:
         """The row of the favorite under `pos`, or -1 if files can't be moved into it (the
@@ -152,14 +199,21 @@ class LinksTable(DragAndDropFunctionality, QTableView):
         # DRAGGING_ICON is the fallback for when the configured icon file is missing.
         drag.setPixmap(QPixmap(get_full_icon_path(conf.DRAGGED_ITEM_ICON) or DRAGGING_ICON))
 
-        # Start the drag operation
-        drag.exec(Qt.DropAction.MoveAction)
+        # Start the drag operation. exec returns once the item was dropped or the drag was
+        # cancelled.
+        self._dragged_row = indexes[0].row()
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            self._dragged_row = -1
+            self._set_drop_line_gap(-1)
 
     def dropEvent(self, event):
         target_row = self._drop_target_row
         dragged_files = self._dragged_file_paths
         self._set_drop_target_row(-1)
         self._dragged_file_paths = []
+        self._set_drop_line_gap(-1)
 
         source_model, target_model, selected_indexes = super(LinksTable, self).dropEvent(event)
         if source_model is not None:
@@ -182,7 +236,7 @@ class LinksTable(DragAndDropFunctionality, QTableView):
             event.acceptProposedAction()
         elif type(event.source()).__name__ == "LinksTable":
             self.table.changeItemRow(int(event.mimeData().text()),
-                                     self.indexAt(event.position().toPoint()).row())
+                                     self._reorder_target_row_at(event.position().toPoint()))
             self.update_config_file_favorites_dict()
         else:
             super().dropEvent(event)
