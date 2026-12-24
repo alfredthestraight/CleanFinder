@@ -1,4 +1,5 @@
 import os.path
+import subprocess
 import time
 from time import sleep
 
@@ -15,6 +16,8 @@ from src.ui_components.misc_widgets.properties_window import (PropertiesWindowSi
 from src.ui_components.misc_widgets.dialogs_and_messages import QDialogFreeTextButtons, \
     message_box_w_arrow_keys_enabled, prompt_message, prompt_trash_unavailable
 from src.ui_components.misc_widgets.misc_widgets import QFileDialogWithCheckbox
+from src.non_ui_components.custom_actions import (CustomAction, build_script,
+                                                  custom_actions_store)
 from src.non_ui_components.user_actions import UserAction_RenameItem, UserAction_CreateItem
 from src.shared.locations import DRAGGING_ICON, ICONS_DIR, APPLICATION_DIRECTORIES
 from src.shared.vars import conf_manager as conf, logger as logger, extensions_to_icons_mapper
@@ -23,6 +26,7 @@ from src.utils.os_utils import (get_item_date_modified, get_dataframe_of_file_na
                                 is_dir, is_path_an_app, get_all_items_in_path, parent_directory,
                                 extract_extension_from_path, extract_filename_from_path, is_root,
                                 save_app_icon_in_app_icons_dir, open_path_in_terminal, show_in_finder, dir_,
+                                run_script_in_terminal,
                                 create_file, increment_max_item_name, get_all_item_names_in_directory,
                                 get_type_as_icon_string, get_file_type, size_bytes_to_string,
                                 volume_of_path)
@@ -706,6 +710,29 @@ class FileExplorerTable(QTableView):
         selected_item_paths = [os.path.join(self.path, name) for name in self.currently_selected_filenames]
         show_in_finder(self.path, selected_item_paths)
     
+    """
+    Custom actions
+    """
+    def run_custom_action(self, action: CustomAction, item_paths: list[str]):
+        logger.info(f"FileExplorerTable.run_custom_action: {action.name}, {item_paths}")
+        try:
+            run_script_in_terminal(build_script(action, item_paths, self.path))
+        except (OSError, subprocess.CalledProcessError) as e:
+            prompt_message("Custom action", f"Could not run \"{action.name}\" in the terminal:\n{e}")
+
+    def edit_custom_actions(self):
+        try:
+            custom_actions_store.create_file_if_missing()
+            # -t opens it in the default text editor, whichever app .json files belong to
+            subprocess.run(["open", "-t", custom_actions_store.file_path], check=True)
+        except (OSError, subprocess.CalledProcessError) as e:
+            prompt_message("Custom actions", f"Could not open {custom_actions_store.file_path}:\n{e}")
+
+    def show_custom_actions_error(self):
+        prompt_message("Custom actions",
+                       f"{custom_actions_store.file_path} has an error, so the last valid "
+                       f"actions are still in use:\n\n{custom_actions_store.error}")
+
     """
     Items name manipulation
     """

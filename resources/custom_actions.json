@@ -1,0 +1,6 @@
+[
+  {
+    "name": "Convert to 40kbps",
+    "command": "out=\"${in%.m4a}.m4a\"\nafconvert -f m4af -d aac -b 40000 \"$in\" \"$out\""
+  }
+]

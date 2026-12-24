@@ -93,6 +93,10 @@ UI widget (e.g. `FileExplorerTable` context menu) → calls into `UiWindowManage
 - `should_reset.txt` is a one-byte sentinel file (`"1"` or not) controlling whether the installation flow runs on next launch.
 - `results/` holds runtime-generated state: `log.log` (rotating file handler), `icons/` (generated icon cache), and `columns_sorting_scheme_per_path` (pickled per-directory column sort order).
 
+### Custom actions
+
+The context menu's "Custom actions" submenu lists user-defined commands from `resources/custom_actions.json` (a list of `{"name", "command"}`; separate from `config.json`, which the app rewrites from memory; bundled into the `.app`, so a rebuild replaces the installed copy with the repo's). `src/non_ui_components/custom_actions.py` holds the store (re-reads the file only when it changed; an invalid file keeps the last valid actions) and `build_script`, which wraps the command in a zsh loop with each selected item's full path in `$in`. `os_utils.run_script_in_terminal` opens that script, as a temporary `.command` file, in `conf.DEFAULT_TERMINAL_APP`.
+
 ## Gotchas
 
 - **Qt `triggered` signal**: `QAction.triggered` emits `checked: bool` as its first argument. Any lambda connected via `action.triggered.connect(fn)` must be **zero-arg** (`lambda: ...`) — a lambda with a parameter (even one with a default) will receive `False` instead of the intended value. All existing lambdas in `context_menu.py` follow this zero-arg pattern. (This is why the `JUMP_TO_PATH_TEXTBOX` shortcut binds to zero-arg `ui.jump_to_path_textbox`, not directly to the pane-taking `expose_input_textbox`.)

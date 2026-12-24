@@ -1,5 +1,6 @@
 import os
 from PySide6.QtWidgets import QMenu
+from src.non_ui_components.custom_actions import CustomAction, custom_actions_store
 from src.utils.utils import configure_context_menu, add_actions_to_context_menu
 from src.utils.file_explorer_utils import change_items_names_case, open_file_as_app
 from src.utils.os_utils import open_path_in_terminal, \
@@ -8,6 +9,7 @@ from src.utils.os_utils import open_path_in_terminal, \
 
 # Wide enough for real app names ("Numbers Creator Studio"), unlike the 150px main menu.
 OPEN_WITH_SUBMENU_WIDTH = 230
+CUSTOM_ACTIONS_SUBMENU_WIDTH = 230
 
 
 class NewFileCreationWrapper:
@@ -35,6 +37,21 @@ class OpenWithAppWrapper:
         return self.file_exp_obj.open_item_with_app(self.item_path, self.app_path)
 
 
+class CustomActionWrapper:
+    """Runs one custom action on the items that were selected when the menu opened.
+
+    A class rather than a lambda for the same reason as OpenWithAppWrapper.
+    """
+
+    def __init__(self, file_exp_obj, action: CustomAction, item_paths: list[str]):
+        self.file_exp_obj = file_exp_obj
+        self.action = action
+        self.item_paths = list(item_paths)
+
+    def __call__(self):
+        return self.file_exp_obj.run_custom_action(self.action, self.item_paths)
+
+
 class ContextMenuDelegate:
 
     def __init__(self, file_exp_obj):
@@ -53,6 +70,11 @@ class ContextMenuDelegate:
         self.new_file_submenu.setFixedWidth(180)
         self.new_file_submenu.setTitle("  New file")
 
+        self.custom_actions_submenu = QMenu(file_exp_obj)
+        configure_context_menu(self.custom_actions_submenu)
+        self.custom_actions_submenu.setFixedWidth(CUSTOM_ACTIONS_SUBMENU_WIDTH)
+        self.custom_actions_submenu.setTitle("  Custom actions")
+
         self.manipulate_name_submenu = QMenu(file_exp_obj)
         configure_context_menu(self.manipulate_name_submenu)
         self.manipulate_name_submenu.setFixedWidth(180)
@@ -66,11 +88,12 @@ class ContextMenuDelegate:
         """Re-apply menu styling after a live theme/color change. The persistent menus
         keep the stylesheet captured at construction time, so this must be called from
         FileExplorerTable.refresh_all_configurations when the config changes."""
-        for menu in (self.main_menu, self.new_file_submenu, self.manipulate_name_submenu,
-                     self.open_with_submenu):
+        for menu in (self.main_menu, self.new_file_submenu, self.custom_actions_submenu,
+                     self.manipulate_name_submenu, self.open_with_submenu):
             configure_context_menu(menu)
         # configure_context_menu resets width to 150; restore the submenu widths.
         self.new_file_submenu.setFixedWidth(180)
+        self.custom_actions_submenu.setFixedWidth(CUSTOM_ACTIONS_SUBMENU_WIDTH)
         self.manipulate_name_submenu.setFixedWidth(180)
         self.open_with_submenu.setFixedWidth(OPEN_WITH_SUBMENU_WIDTH)
 
@@ -91,6 +114,26 @@ class ContextMenuDelegate:
              "associated_method": NewFileCreationWrapper(self.file_exp_obj)})
 
         add_actions_to_context_menu(self.new_file_submenu, self.file_exp_obj, new_files_list)
+
+    def _repopulate_custom_actions_submenu(self, item_paths: list[str]):
+        submenu = self.custom_actions_submenu
+        submenu.clear()
+        actions = custom_actions_store.get_actions()
+        # "&&" shows as "&"; a single one would be read as marking a keyboard mnemonic
+        self.append_to_context_menu(submenu, [
+            {"menu_item_name": action.name.replace("&", "&&"),
+             "associated_method": CustomActionWrapper(self.file_exp_obj, action, item_paths)}
+            for action in actions])
+        for menu_action in submenu.actions():
+            menu_action.setEnabled(bool(item_paths))    # Nothing to run on in empty space
+
+        footer = [{"menu_item_name": "SEP"}] if actions else []
+        if custom_actions_store.error:
+            footer.append({"menu_item_name": "Show error in actions file...",
+                           "associated_method": self.file_exp_obj.show_custom_actions_error})
+        footer.append({"menu_item_name": "Edit custom actions...",
+                       "associated_method": self.file_exp_obj.edit_custom_actions})
+        self.append_to_context_menu(submenu, footer)
 
     def _repopulate_manipulate_name_submenu(self, submenu_title: str):
         self.manipulate_name_submenu.clear()
@@ -114,10 +157,7 @@ class ContextMenuDelegate:
 
     @property
     def click_on_empty_space_actions_list(self):
-        return [{"menu_item_name": "New folder",
-                 "associated_method": self.file_exp_obj.create_new_dir},
-                {"menu_item_name": "SEP"},  # Separating line
-                {"menu_item_name": "Copy current path",
+        return [{"menu_item_name": "Copy current path",
                  "associated_method": self.file_exp_obj.copy_current_path_to_clipboard},
                 {"menu_item_name": "Paste",
                  "associated_method": self.file_exp_obj.paste_items_from_clipboard},
@@ -173,6 +213,11 @@ class ContextMenuDelegate:
 
         self._repopulate_new_file_submenu(new_file_types)
         menu.addMenu(self.new_file_submenu)
+        self.append_to_context_menu(menu, [{"menu_item_name": "New folder",
+                                            "associated_method": self.file_exp_obj.create_new_dir}])
+        self._repopulate_custom_actions_submenu([] if clicked_on_empty_space else items_list)
+        menu.addMenu(self.custom_actions_submenu)
+        self.append_to_context_menu(menu, [{"menu_item_name": "SEP"}])  # Separating line
 
         clicked_on_app = False
         if len(items_list) == 1:
@@ -183,14 +228,11 @@ class ContextMenuDelegate:
             self.append_to_context_menu(menu, self.click_on_empty_space_actions_list)
     
         else:
-            """ Functions bulk #1 - new dir / open with """
-            actions_list = [{"menu_item_name": "New folder",
-                             "associated_method": self.file_exp_obj.create_new_dir},
-                            {"menu_item_name": "SEP"}]  # Separating line
+            """ Functions bulk #1 - open """
             if len(items_list) == 1:
-                actions_list.append({"menu_item_name": "Open",
-                                     "associated_method": self.file_exp_obj.open_item_from_context_menu})
-            self.append_to_context_menu(menu, actions_list)
+                self.append_to_context_menu(menu, [
+                    {"menu_item_name": "Open",
+                     "associated_method": self.file_exp_obj.open_item_from_context_menu}])
 
 
             """ Functions bulk #2 - open with / open as app """

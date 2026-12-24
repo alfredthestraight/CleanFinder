@@ -28,6 +28,7 @@ elif os.path.exists(os.path.join(APP_PATH, 'Frameworks', 'results')):
 ICONS_DIR = os.path.join(RESULTS_PATH, 'icons')
 BASE_ICONS_DIR = os.path.join(RESOURCES_PATH, 'icons_base')
 CONFIG_FILE_PATH = os.path.join(RESOURCES_PATH, 'config.json')
+CUSTOM_ACTIONS_FILE_PATH = os.path.join(RESOURCES_PATH, 'custom_actions.json')
 DRAGGING_ICON = os.path.join(ICONS_DIR, '_dragged_items_.png')
 EXT_AND_ICONS_DF_PATH = os.path.join(RESULTS_PATH, 'usable_extensions_and_icons_df')
 LOG_FILE_PATH = os.path.join(RESULTS_PATH, 'log.log')

@@ -14,6 +14,7 @@ import time
 
 import numpy as np
 import subprocess
+import tempfile
 from send2trash import send2trash
 from os import listdir
 from os.path import isfile, join
@@ -1296,6 +1297,41 @@ def _is_apple_terminal(app_path: str) -> bool:
     return os.path.basename(os.path.normpath(app_path)) in ('Terminal', 'Terminal.app')
 
 
+def _resolve_terminal_app(terminal_app: str = None) -> str:
+    """The terminal app to use: the given one, else the configured one. '' means Terminal."""
+    if terminal_app is None:
+        terminal_app = conf.DEFAULT_TERMINAL_APP
+    terminal_app = os.path.expanduser(str(terminal_app or '').strip())
+
+    # A configured app path that no longer exists (app deleted, typo in the config dialog)
+    # falls back to Terminal rather than doing nothing.
+    if os.sep in terminal_app and not os.path.exists(terminal_app):
+        logger.warning(f"Default terminal app '{terminal_app}' not found - using Terminal")
+        terminal_app = ''
+    return terminal_app
+
+
+def run_script_in_terminal(script: str, terminal_app: str = None):
+    """
+    Runs a shell script in a new window of the terminal app (see open_path_in_terminal).
+
+    The script goes into a temporary executable .command file, the extension macOS terminals
+    run when asked to open it. It is not deleted here, because the terminal reads it only after
+    `open` has returned: the script should delete itself (`rm -- "$0"`).
+    """
+    terminal_app = _resolve_terminal_app(terminal_app) or 'Terminal'
+    fd, script_path = tempfile.mkstemp(prefix='cleanfinder_', suffix='.command')
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        f.write(script)
+    os.chmod(script_path, 0o700)
+    logger.info(f"run_script_in_terminal {script_path} with {terminal_app}")
+    try:
+        subprocess.run(["open", "-a", terminal_app, script_path], check=True)
+    except (OSError, subprocess.CalledProcessError):
+        os.remove(script_path)
+        raise
+
+
 def open_path_in_terminal(item_path: str, terminal_app: str = None):
     """
     Opens a terminal at the specified path.
@@ -1318,15 +1354,7 @@ def open_path_in_terminal(item_path: str, terminal_app: str = None):
     else:
         raise FileNotFoundError(f"The path '{item_path}' does not exist.")
 
-    if terminal_app is None:
-        terminal_app = conf.DEFAULT_TERMINAL_APP
-    terminal_app = os.path.expanduser(str(terminal_app or '').strip())
-
-    # A configured app path that no longer exists (app deleted, typo in the config dialog)
-    # falls back to Terminal rather than doing nothing.
-    if os.sep in terminal_app and not os.path.exists(terminal_app):
-        logger.warning(f"Default terminal app '{terminal_app}' not found - using Terminal")
-        terminal_app = ''
+    terminal_app = _resolve_terminal_app(terminal_app)
 
     if not _is_apple_terminal(terminal_app):
         logger.info(f"open_path_in_terminal {target_dir} with {terminal_app}")
