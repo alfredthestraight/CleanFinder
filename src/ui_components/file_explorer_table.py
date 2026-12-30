@@ -90,6 +90,10 @@ class FileExplorerTable(QTableView):
         self.prev_selected_index = None
         self.last_selected_index = None
         self._pending_created_item_name = None
+        # True between creating an item and its name editor opening - see _is_naming_new_item
+        self._new_item_editor_is_due = False
+        # A just-named item to scroll to once the list has been re-sorted
+        self._name_to_scroll_to = None
         # Item names to keep selected across directory refreshes (see
         # _reapply_kept_selection), and a guard so re-applying that selection isn't
         # mistaken for the user picking something else.
@@ -788,7 +792,19 @@ class FileExplorerTable(QTableView):
         # If this rename finalizes a just-created item, remember its name so we can keep it
         # selected even when the rename is cancelled or a no-op (flag set only by create_*).
         pending_created = self._pending_created_item_name
-        self._pending_created_item_name = None
+        try:
+            self._apply_item_rename(old_text, new_text, select_after, pending_created)
+        finally:
+            self._pending_created_item_name = None
+            if pending_created is not None:
+                # The item was held on the first row while it was being named; the refresh sorts
+                # it into place. Scheduled, not immediate: the editor is still closing here.
+                is_name_unchanged = self.index_of_item_name(pending_created) is not None
+                self._name_to_scroll_to = pending_created if is_name_unchanged else new_text
+                self._schedule_refresh()
+
+    def _apply_item_rename(self, old_text: str, new_text: str, select_after: bool,
+                           pending_created: str | None):
         if old_text == '___User_clicked_esc___' and new_text == '___User_clicked_esc___':
             if select_after and pending_created is not None:
                 self.select_only_this_item(pending_created)
@@ -980,6 +996,7 @@ class FileExplorerTable(QTableView):
             self.browsing_history_manager.reset_head_to_current_path()
         self.prev_selected_index = None
         self._names_to_keep_selected = []
+        self._name_to_scroll_to = None
         self.just_changed_path_flag = True
 
         # Select the directory from which user changed path
@@ -989,6 +1006,23 @@ class FileExplorerTable(QTableView):
 
         return 1
 
+
+    def _move_item_to_first_row(self, item_name: str):
+        """Show <item_name> above everything else, folders included, whatever the sort order.
+        Lasts until the next re-sort or refresh; refreshes wait while the item is being named."""
+        is_item = (self.source_data.iloc[:, conf.FILENAME_COLUMN_INDEX] == item_name).to_numpy()
+        new_order = np.concatenate([np.flatnonzero(is_item), np.flatnonzero(~is_item)])
+        self.pandasModel.beginResetModel()
+        self.pandasModel._data = self.source_data.iloc[new_order].reset_index(drop=True)
+        self.pandasModel.endResetModel()
+        self.scrollToTop()
+
+    def _is_naming_new_item(self) -> bool:
+        # The view's state is checked because a re-sort (a click on a column header) closes the
+        # editor without reporting it, which leaves _pending_created_item_name set.
+        return self._new_item_editor_is_due or (
+            self._pending_created_item_name is not None
+            and self.state() == QAbstractItemView.State.EditingState)
 
     def create_new_dir(self):
         if not os.path.exists(self.path):
@@ -1011,6 +1045,8 @@ class FileExplorerTable(QTableView):
                                          'extension_n_char': 0,
                                          'date_modified_raw': os.path.getmtime(new_folder_path),
                                          'is_folder': True, 'is_hidden': False})
+            self._move_item_to_first_row(new_dir_name)
+        self._new_item_editor_is_due = True
         self.click_timer = \
             single_run_qtimer(100, self.invoke_filename_editor,
                               index=self.index_of_item_name(new_dir_name))
@@ -1038,6 +1074,8 @@ class FileExplorerTable(QTableView):
                                              len(extract_extension_from_path(new_file_path)),
                                          'date_modified_raw': os.path.getmtime(new_file_path),
                                          'is_folder': False, 'is_hidden': False})
+            self._move_item_to_first_row(new_file_name)
+        self._new_item_editor_is_due = True
         self.click_timer = \
             single_run_qtimer(100, self.invoke_filename_editor,
                               index=self.index_of_item_name(new_file_name))
@@ -1118,6 +1156,7 @@ class FileExplorerTable(QTableView):
 
 
     def invoke_filename_editor(self, **args):
+        self._new_item_editor_is_due = False
         try:
             self.edit(args['index'])
             logger.info("FileExplorerTable.invoke_filename_editor: success")
@@ -1455,6 +1494,11 @@ class FileExplorerTable(QTableView):
         self._refresh_debounce_timer.start(conf.REFRESH_DEBOUNCE_MS)
 
     def _refresh_source_data(self):
+        if self._is_naming_new_item():
+            # A refresh would re-sort the list and close the name editor, losing what was typed.
+            # Try again shortly.
+            self._schedule_refresh()
+            return
         logger.info("FileExplorerTable._refresh_source_data")
         # NOTE: deliberately not wrapped in `with self.watcher:`. That removes and re-adds the
         # only watched path, which tears down and rebuilds the FSEvents stream on every refresh
@@ -1466,7 +1510,12 @@ class FileExplorerTable(QTableView):
         # win over the single-row restore below: that restore's selectRow would fire
         # on_selectionChanged and drop the recorded names on the very refresh they are
         # meant to survive.
-        if self._reapply_kept_selection() or len(self._names_to_keep_selected) > 0:
+        is_selection_kept = self._reapply_kept_selection()
+        name_to_scroll_to, self._name_to_scroll_to = self._name_to_scroll_to, None
+        # Only while it is still selected: the user may have clicked another item since
+        if name_to_scroll_to in self.currently_selected_filenames:
+            self.scrollTo(self.index_of_item_name(name_to_scroll_to))
+        if is_selection_kept or len(self._names_to_keep_selected) > 0:
             return
         # Select the item which was selected before the refresh
         if self.prev_selected_index is not None:
