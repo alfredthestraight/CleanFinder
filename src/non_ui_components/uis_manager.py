@@ -12,6 +12,7 @@ from src.utils.os_utils import get_clipboard_copied_files_paths, extract_filenam
 from src.utils.pasting_items import TableWithRadioButtons, PastingManager
 from src.non_ui_components.user_actions import UserActionsManager
 from src.ui_components.ui import ui
+from src.ui_components.misc_widgets.dialogs_and_messages import prompt_message
 
 
 class PastingDelegate:
@@ -329,6 +330,30 @@ class UiWindowManager(QMainWindow):
                 logger.error(f"open_service_target: failed to highlight "
                              f"'{filename_to_highlight}' in '{folder_path}': {e}")
         return new_ui
+
+    def open_item_location(self, item_path: str):
+        """Open a new window at the folder containing ``item_path``, with the item selected and
+        scrolled into view. An item that no longer exists just gets its folder opened."""
+        folder_path = extract_parent_path_from_path(item_path)
+        logger.info(f"open_item_location: '{item_path}'")
+        if not os.path.isdir(folder_path):
+            prompt_message("Folder no longer exists",
+                           "The folder " + folder_path + " no longer exists")
+            return
+        new_ui = self.create_new_window(root_dir_path=folder_path)
+        if not os.path.lexists(item_path):
+            return
+        table = new_ui.file_explorer
+        item_name = extract_filename_from_path(item_path)
+        table.select_only_this_item(item_name)
+
+        def scroll_to_item():
+            index = table.index_of_item_name(item_name)
+            if index is not None:
+                table.scrollTo(index)
+        # Selecting does not scroll, and the new window has no final size until the event loop has
+        # laid it out. Passing the table cancels the call if the window is closed first.
+        QTimer.singleShot(0, table, scroll_to_item)
 
     def when_timer_finishes(self):
         self.timer.stop()

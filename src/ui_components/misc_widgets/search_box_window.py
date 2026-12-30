@@ -1,14 +1,15 @@
 from PySide6 import QtCore
 from PySide6.QtWidgets import (QTableView, QAbstractItemView, QLineEdit, QSizePolicy, QVBoxLayout,
                                QHBoxLayout, QToolButton, QLabel, QHeaderView, QDialog,
-                               QDialogButtonBox, QPushButton, QStyledItemDelegate, QStyle)
+                               QDialogButtonBox, QPushButton, QStyledItemDelegate, QStyle, QMenu)
 from PySide6.QtCore import Signal, QObject, QThread, Qt
 from PySide6.QtGui import QFont, QFontMetrics
 import os
 import time
 import pandas as pd
 from src.utils.os_utils import run_file_in_terminal
-from src.utils.utils import enable_home_end_keys
+from src.utils.utils import (enable_home_end_keys, configure_context_menu,
+                             add_actions_to_context_menu)
 from src.data_models import SimplePandasModel
 from src.shared.vars import conf_manager as conf
 
@@ -313,6 +314,8 @@ class SearchWindow_threaded(QDialog):
         # Start the single column filling the window; the user can drag it wider/narrower.
         self.results_table.setColumnWidth(0, 470)
         self.results_table.doubleClicked.connect(self.double_click_on_search_result)
+        self.results_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.results_table.customContextMenuRequested.connect(self.show_result_context_menu)
         self.results_table.verticalScrollBar().valueChanged.connect(self.scrollbar_reached_bottom)
         self.results_layout.addWidget(self.results_table)
 
@@ -571,3 +574,24 @@ class SearchWindow_threaded(QDialog):
             self.encompassing_ui.encompassing_uis_manager.create_new_window(item_path)
         else:
             run_file_in_terminal(item_path)
+
+    def show_result_context_menu(self, pos):
+        """Right-click menu of a search result. `pos` is in the table's viewport coordinates."""
+        index = self.results_table.indexAt(pos)
+        if not index.isValid():
+            return
+        # Read before the menu opens: a search that is still running keeps adding rows while the
+        # menu is up, and every added row resets the table, dropping the index and the selection.
+        item_path = os.path.join(self.root_path, index.data())
+        self.results_table.setCurrentIndex(index)
+
+        menu = QMenu(self.results_table)
+        configure_context_menu(menu)
+        add_actions_to_context_menu(menu, menu, [
+            {"menu_item_name": "Open file location",
+             "associated_method": lambda: self.open_file_location(item_path)}])
+        menu.exec(self.results_table.viewport().mapToGlobal(pos))
+        menu.deleteLater()
+
+    def open_file_location(self, item_path: str):
+        self.encompassing_ui.encompassing_uis_manager.open_item_location(item_path)
