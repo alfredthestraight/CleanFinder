@@ -1,6 +1,7 @@
 import os
 from PySide6.QtWidgets import QMenu
 from src.non_ui_components.custom_actions import CustomAction, custom_actions_store
+from src.shared.vars import conf_manager as conf
 from src.utils.utils import configure_context_menu, add_actions_to_context_menu
 from src.utils.file_explorer_utils import change_items_names_case, open_file_as_app
 from src.utils.os_utils import open_path_in_terminal, \
@@ -97,12 +98,12 @@ class ContextMenuDelegate:
         self.manipulate_name_submenu.setFixedWidth(180)
         self.open_with_submenu.setFixedWidth(OPEN_WITH_SUBMENU_WIDTH)
 
-    def _repopulate_new_file_submenu(self, new_file_types: list[str]):
+    def _repopulate_new_file_submenu(self):
         # NewFileCreationWrapper captures the table's current path, so the actions are
         # rebuilt on every open even though the submenu container is reused.
         self.new_file_submenu.clear()
         new_files_list = []
-        for file_type in new_file_types:
+        for file_type in conf.NEW_FILE_EXTENSIONS:
             new_files_list.append(
                 {"menu_item_name": file_type,
                  "associated_method": NewFileCreationWrapper(
@@ -205,13 +206,12 @@ class ContextMenuDelegate:
 
     def populate_context_menu(self, clicked_on_empty_space: bool,
                               clicked_item_name: str,
-                              items_list: list[str],
-                              new_file_types: list[str] = ["txt", "xlsx", "docx"]):
+                              items_list: list[str]):
 
         menu = self.main_menu
         menu.clear()
 
-        self._repopulate_new_file_submenu(new_file_types)
+        self._repopulate_new_file_submenu()
         menu.addMenu(self.new_file_submenu)
         self.append_to_context_menu(menu, [{"menu_item_name": "New folder",
                                             "associated_method": self.file_exp_obj.create_new_dir}])

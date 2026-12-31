@@ -43,6 +43,22 @@ def is_valid_split(heights):
             and sum(heights) > 0)
 
 
+DEFAULT_NEW_FILE_EXTENSIONS = ['txt', 'xlsx', 'docx']
+
+
+def clean_new_file_extensions(extensions) -> list[str]:
+    """The extensions the "New file" submenu offers, from the list the user typed in config.json.
+
+    A leading dot is optional. Entries that cannot be an extension (not text, empty, or holding a
+    '/') and repeated ones are skipped. An empty list is a valid choice, and leaves only "Default
+    (no extension)" in the submenu; anything that is not a list falls back to the default one.
+    """
+    if not isinstance(extensions, list):
+        return list(DEFAULT_NEW_FILE_EXTENSIONS)
+    cleaned = [e.strip().lstrip('.') for e in extensions if isinstance(e, str) and '/' not in e]
+    return list(dict.fromkeys(e for e in cleaned if e))
+
+
 # The values SEARCH_ITEM_TYPE can take: what the search window looks for.
 SEARCH_ALL_ITEMS = 'all'
 SEARCH_FOLDERS_ONLY = 'folders'
@@ -220,6 +236,9 @@ class ConfigurationsManager:
         self.FAVORITES_DOCUMENTS_ICON = self.config["icons"]['FAVORITES_DOCUMENTS_ICON']
         self.BASIC_FAVORITES_DICT = self.config["BASIC_FAVORITES_DICT"]
         self.NEW_FOLDER_NAME_TEMPLATE = self.config["NEW_FOLDER_NAME_TEMPLATE"]
+        # Edited by hand in config.json; the config dialog has no list editor.
+        self.NEW_FILE_EXTENSIONS = clean_new_file_extensions(
+            self.config.get("NEW_FILE_EXTENSIONS", DEFAULT_NEW_FILE_EXTENSIONS))
         # Folder the bookmarks' "Change icon" dialog opens in - wherever the last icon was picked
         # from. Empty means the system icons folder. .get so older config files still load.
         self.LAST_ICON_SELECTION_DIR = self.config.get("LAST_ICON_SELECTION_DIR", "")
@@ -506,6 +525,7 @@ class ConfigurationsManager:
                 ]
             },
             "NEW_FOLDER_NAME_TEMPLATE": "New Folder",
+            "NEW_FILE_EXTENSIONS": list(DEFAULT_NEW_FILE_EXTENSIONS),
             "MULTISELECT_MODIFIER": "option",
             "PAGE_DOWN_UP_NUM_ROWS": 10,
             "REFRESH_DEBOUNCE_MS": 200,

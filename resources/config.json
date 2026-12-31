@@ -97,6 +97,11 @@
             ]
       },
       "NEW_FOLDER_NAME_TEMPLATE": "New Folder",
+      "NEW_FILE_EXTENSIONS": [
+            "txt",
+            "xlsx",
+            "docx"
+      ],
       "MULTISELECT_MODIFIER": "option",
       "PAGE_DOWN_UP_NUM_ROWS": 10,
       "REFRESH_DEBOUNCE_MS": 200,
