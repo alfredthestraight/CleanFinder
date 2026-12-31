@@ -43,6 +43,13 @@ def is_valid_split(heights):
             and sum(heights) > 0)
 
 
+# The values SEARCH_ITEM_TYPE can take: what the search window looks for.
+SEARCH_ALL_ITEMS = 'all'
+SEARCH_FOLDERS_ONLY = 'folders'
+SEARCH_FILES_ONLY = 'files'
+SEARCH_ITEM_TYPES = (SEARCH_ALL_ITEMS, SEARCH_FOLDERS_ONLY, SEARCH_FILES_ONLY)
+
+
 class ConfigurationsManager:
 
     def __init__(self, config_file_path):
@@ -266,6 +273,10 @@ class ConfigurationsManager:
         # run of the app.
         self.SEARCH_CASE_SENSITIVE = self.config.get("SEARCH_CASE_SENSITIVE", "N")
         self.SEARCH_CURRENT_DIR_ONLY = self.config.get("SEARCH_CURRENT_DIR_ONLY", "N")
+        # Also written by the search window: the All / Folders / Files choice, and the text of
+        # the extensions box that is shown for Files.
+        self.SEARCH_ITEM_TYPE = self.config.get("SEARCH_ITEM_TYPE", SEARCH_ALL_ITEMS)
+        self.SEARCH_FILE_EXTENSIONS = self.config.get("SEARCH_FILE_EXTENSIONS", "")
 
 
     # Y/N features
@@ -323,6 +334,22 @@ class ConfigurationsManager:
             self._SEARCH_CURRENT_DIR_ONLY = True
         else:
             self._SEARCH_CURRENT_DIR_ONLY = False
+
+    @property
+    def SEARCH_ITEM_TYPE(self):
+        return self._SEARCH_ITEM_TYPE
+
+    @SEARCH_ITEM_TYPE.setter
+    def SEARCH_ITEM_TYPE(self, value):
+        self._SEARCH_ITEM_TYPE = value if value in SEARCH_ITEM_TYPES else SEARCH_ALL_ITEMS
+
+    @property
+    def SEARCH_FILE_EXTENSIONS(self):
+        return self._SEARCH_FILE_EXTENSIONS
+
+    @SEARCH_FILE_EXTENSIONS.setter
+    def SEARCH_FILE_EXTENSIONS(self, value):
+        self._SEARCH_FILE_EXTENSIONS = value if isinstance(value, str) else ''
 
     @property
     def SHOW_HIDDEN_ITEMS(self):
@@ -389,6 +416,8 @@ class ConfigurationsManager:
             "DUAL_PANE_MODE": "N",
             "SEARCH_CASE_SENSITIVE": "N",
             "SEARCH_CURRENT_DIR_ONLY": "N",
+            "SEARCH_ITEM_TYPE": SEARCH_ALL_ITEMS,
+            "SEARCH_FILE_EXTENSIONS": "",
             "LAST_ICON_SELECTION_DIR": "",
             "scrollbar": {
                 "SCROLLBAR_COLOR": "rgb(200, 207, 210)",

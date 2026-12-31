@@ -1,16 +1,20 @@
 from PySide6 import QtCore
 from PySide6.QtWidgets import (QTableView, QAbstractItemView, QLineEdit, QSizePolicy, QVBoxLayout,
                                QHBoxLayout, QToolButton, QLabel, QHeaderView, QDialog,
-                               QDialogButtonBox, QPushButton, QStyledItemDelegate, QStyle, QMenu)
+                               QDialogButtonBox, QPushButton, QStyledItemDelegate, QStyle, QMenu,
+                               QButtonGroup)
 from PySide6.QtCore import Signal, QObject, QThread, Qt
 from PySide6.QtGui import QFont, QFontMetrics
 import os
+import re
 import time
 import pandas as pd
 from src.utils.os_utils import run_file_in_terminal
 from src.utils.utils import (enable_home_end_keys, configure_context_menu,
                              add_actions_to_context_menu)
 from src.data_models import SimplePandasModel
+from src.non_ui_components.configurations_manager import (SEARCH_ALL_ITEMS, SEARCH_FOLDERS_ONLY,
+                                                          SEARCH_FILES_ONLY)
 from src.shared.vars import conf_manager as conf
 
 
@@ -23,6 +27,9 @@ PARTIAL_RESULTS_TEXT = 'Showing partial results. Scroll to end to continue'
 # 'Y'/'N'. See ConfigurationsManager for how they are loaded and written back.
 SEARCH_CASE_SENSITIVE_CONFIG_KEY = 'SEARCH_CASE_SENSITIVE'
 SEARCH_CURRENT_DIR_ONLY_CONFIG_KEY = 'SEARCH_CURRENT_DIR_ONLY'
+# The All / Folders / Files choice, and the text of the extensions box.
+SEARCH_ITEM_TYPE_CONFIG_KEY = 'SEARCH_ITEM_TYPE'
+SEARCH_FILE_EXTENSIONS_CONFIG_KEY = 'SEARCH_FILE_EXTENSIONS'
 
 # How long quit_all_threads() waits for a search thread to actually stop before giving up on it.
 # Bounded, because Worker.run() can sit for a long time inside next(files_iter) walking a slow or
@@ -77,33 +84,73 @@ def grey_button_style():
         }"""
 
 
+def search_option_button_style(extra_style: str = ''):
+    return """
+        QToolButton{background-color: rgb(255,255,255);
+        border: 1px solid lightgrey;
+        padding-left: 6px;
+        padding-right: 6px;
+        color: black;
+        """ + extra_style + """
+        }
+        QToolButton:checked{background-color: """ + conf.WINDOWS_FILE_EXPLORER_BLUE + """;
+        color: white;
+        }"""
+
+
+def parse_extensions(text: str) -> tuple[str, ...]:
+    """'pdf, .JPG *.png' -> ('.pdf', '.jpg', '.png'). Empty when no extension was typed."""
+    extensions = [part.lstrip('*.').lower() for part in re.split(r'[,\s]+', text)]
+    return tuple('.' + extension for extension in extensions if extension)
+
+
+def _is_dir(entry: os.DirEntry) -> bool:
+    try:
+        return entry.is_dir()
+    except OSError:
+        # Same as os.walk: an item whose type cannot be read is not a folder.
+        return False
+
+
 def relative_paths_iterator(path: str, current_dir_only: bool = False):
-    """Yield every item under `path`, as a path relative to it.
+    """Yield (relative path, is it a folder) for every item under `path`.
 
     current_dir_only=False walks the whole tree (depth-first); True lists only the items
     sitting directly in `path`, where the relative path is just the item's name.
     """
     if current_dir_only:
         try:
-            names = os.listdir(path)
+            with os.scandir(path) as scandir:
+                entries = list(scandir)
         except OSError:
             # os.walk silently skips folders it cannot read, so do the same here.
-            names = []
-        for name in names:
-            yield name
+            entries = []
+        for entry in entries:
+            yield entry.name, _is_dir(entry)
     else:
         for root, dirs, files in os.walk(path, topdown=True):
-            files_and_dirs = files + dirs
-            for name in files_and_dirs:
-                yield os.path.join(root, name).replace(path + '/', '')
+            for names, is_dir in ((files, False), (dirs, True)):
+                for name in names:
+                    yield os.path.join(root, name).replace(path + '/', ''), is_dir
 
 
 def files_iterator(path: str, txt: str, case_sensitive: bool = False,
-                   current_dir_only: bool = False):
+                   current_dir_only: bool = False, item_type: str = SEARCH_ALL_ITEMS,
+                   extensions: tuple[str, ...] = ()):
+    """Yield the relative path of every item that matches.
+
+    `extensions` (as returned by parse_extensions) only applies when item_type is
+    SEARCH_FILES_ONLY, and is always case-insensitive. Empty means any extension.
+    """
     # Lower-case the searched text once here rather than per item, so the per-item cost of a
     # case-insensitive search is a single .lower() call on the path.
     needle = txt if case_sensitive else txt.lower()
-    for relative_path in relative_paths_iterator(path, current_dir_only):
+    for relative_path, is_dir in relative_paths_iterator(path, current_dir_only):
+        if item_type == SEARCH_FOLDERS_ONLY and not is_dir:
+            continue
+        if item_type == SEARCH_FILES_ONLY:
+            if is_dir or (extensions and not relative_path.lower().endswith(extensions)):
+                continue
         haystack = relative_path if case_sensitive else relative_path.lower()
         if needle in haystack:
             yield relative_path
@@ -285,6 +332,7 @@ class SearchWindow_threaded(QDialog):
         self.search_row_layout.addWidget(self.case_sensitive_toggle)
         self.search_row_layout.addWidget(self.current_dir_only_toggle)
         self.search_layout.addLayout(self.search_row_layout)
+        self.search_layout.addLayout(self.create_item_type_row())
 
         # Says whether the search is running, has walked the whole tree, or has paused after a
         # chunk. Empty (and invisible) until the first search starts.
@@ -367,25 +415,76 @@ class SearchWindow_threaded(QDialog):
         # No focus, otherwise the button would swallow the Enter key that starts a search.
         toggle.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         toggle.setFont(QFont(conf.TEXT_FONT, conf.TEXTBOX_FONT_SIZE))
-        toggle.setStyleSheet("""
-            QToolButton{background-color: rgb(255,255,255);
-            border: 1px solid lightgrey;
-            padding-left: 6px;
-            padding-right: 6px;
-            color: black;
-            }
-            QToolButton:checked{background-color: """ + conf.WINDOWS_FILE_EXPLORER_BLUE + """;
-            color: white;
-            }""")
+        toggle.setStyleSheet(search_option_button_style())
         toggle.toggled.connect(self.on_search_option_toggled)
         return toggle
+
+    def create_item_type_row(self) -> QHBoxLayout:
+        """The All / Folders / Files buttons, and the extensions box shown only for Files."""
+        self.extensions_box = QLineEdit(conf.SEARCH_FILE_EXTENSIONS)
+        self.extensions_box.setPlaceholderText('Extensions, e.g. pdf, jpg (empty = any)')
+        self.extensions_box.setFont(QFont(conf.TEXT_FONT, conf.TEXTBOX_FONT_SIZE))
+        self.extensions_box.setStyleSheet("""
+            QLineEdit{background-color: rgb(255,255,255);
+            border:  1px solid lightgrey;
+            }""")
+        enable_home_end_keys(self.extensions_box)
+        # Keep its space while hidden, so switching modes does not move the rest of the window.
+        size_policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        size_policy.setRetainSizeWhenHidden(True)
+        self.extensions_box.setSizePolicy(size_policy)
+
+        # The group keeps exactly one of the buttons switched on.
+        self.item_type_group = QButtonGroup(self)
+        self.item_type_buttons = {}
+        buttons_layout = QHBoxLayout()
+        buttons_layout.setSpacing(0)
+        for item_type, text, tooltip in (
+                (SEARCH_ALL_ITEMS, 'All', 'Search for files and folders'),
+                (SEARCH_FOLDERS_ONLY, 'Folders', 'Search only for folders'),
+                (SEARCH_FILES_ONLY, 'Files', 'Search only for files')):
+            button = QToolButton()
+            button.setText(text)
+            button.setToolTip(tooltip)
+            button.setCheckable(True)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.setFont(QFont(conf.TEXT_FONT, conf.TEXTBOX_FONT_SIZE))
+            # Only the first button draws its left border, so touching borders are not doubled.
+            button.setStyleSheet(search_option_button_style(
+                'border-left: 0px;' if self.item_type_buttons else ''))
+            self.item_type_group.addButton(button)
+            self.item_type_buttons[item_type] = button
+            buttons_layout.addWidget(button)
+        # Before the signal is connected, so restoring the choice does not start a search.
+        self.item_type_buttons[conf.SEARCH_ITEM_TYPE].setChecked(True)
+        self.extensions_box.setVisible(self.selected_item_type() == SEARCH_FILES_ONLY)
+        self.item_type_group.buttonToggled.connect(self.on_item_type_toggled)
+
+        row_layout = QHBoxLayout()
+        row_layout.addLayout(buttons_layout)
+        row_layout.addWidget(self.extensions_box)
+        return row_layout
+
+    def selected_item_type(self) -> str:
+        return next(item_type for item_type, button in self.item_type_buttons.items()
+                    if button.isChecked())
+
+    def selected_extensions(self) -> tuple[str, ...]:
+        """The extensions to filter by; always empty unless searching for files only."""
+        if self.selected_item_type() != SEARCH_FILES_ONLY:
+            return ()
+        return parse_extensions(self.extensions_box.text())
 
     def empty_results_table(self):
         self.results_table.model().clear_all_data()
         self.update()
 
     def start_search(self):
-        if self.search_box.text() == '':
+        # The extensions box has no signal of its own: its text is applied, and remembered, here.
+        self.save_search_options()
+        extensions = self.selected_extensions()
+        # An extension alone is enough to search by: it lists every file that has it.
+        if self.search_box.text() == '' and not extensions:
             # No search is running, so a leftover "Search finished" next to an empty box would lie.
             self.status_label.setText('')
             return
@@ -400,7 +499,8 @@ class SearchWindow_threaded(QDialog):
         # used by all workers
         self.files_iter = files_iterator(self.root_path, self.search_box.text(),
                                          self.case_sensitive_toggle.isChecked(),
-                                         self.current_dir_only_toggle.isChecked())
+                                         self.current_dir_only_toggle.isChecked(),
+                                         self.selected_item_type(), extensions)
         # Find the first n items (the following n items will be looked for once
         # user scrolls all the way down):
         self.next_n_items_finder_thread()
@@ -417,11 +517,30 @@ class SearchWindow_threaded(QDialog):
         if self.files_iter is not None:
             self.start_search()
 
-    def save_search_options(self):
-        """Write both toggles' states into the config, so the next search window starts with them.
+    def on_item_type_toggled(self, _button, checked: bool):
+        # Sent twice per click: for the button switched off and for the one switched on.
+        if not checked:
+            return
+        self.extensions_box.setVisible(self.selected_item_type() == SEARCH_FILES_ONLY)
+        self.save_search_options()
+        if self.files_iter is None:
+            return
+        if self.search_box.text() == '' and not self.selected_extensions():
+            # The results came from an extension alone, which no longer applies, and there is no
+            # text to search by instead. Clear them rather than leave files listed under Folders.
+            # files_iter is kept, so switching back to Files runs the search again.
+            self.quit_all_threads()
+            self.empty_results_table()
+            self.search_finished = True
+            self.status_label.setText('')
+        else:
+            self.start_search()
 
-        Both are written whichever one was clicked - there are only two, and that avoids having
-        to work out which button sent the signal. conf.set_attr updates the live attribute and
+    def save_search_options(self):
+        """Write all the search options into the config, so the next search window starts with them.
+
+        All are written whichever one changed - there are only a few, and that avoids having
+        to work out which widget sent the signal. conf.set_attr updates the live attribute and
         the dict that gets written to config.json; the file itself is written when the last
         window closes (UiWindowManager.on_ui_close), which is how every other option is saved.
         """
@@ -429,6 +548,8 @@ class SearchWindow_threaded(QDialog):
                       'Y' if self.case_sensitive_toggle.isChecked() else 'N')
         conf.set_attr(SEARCH_CURRENT_DIR_ONLY_CONFIG_KEY,
                       'Y' if self.current_dir_only_toggle.isChecked() else 'N')
+        conf.set_attr(SEARCH_ITEM_TYPE_CONFIG_KEY, self.selected_item_type())
+        conf.set_attr(SEARCH_FILE_EXTENSIONS_CONFIG_KEY, self.extensions_box.text())
 
     def keyPressEvent(self, e):
         if (e.key() == QtCore.Qt.Key.Key_Return) or (e.key() == QtCore.Qt.Key.Key_Enter):   # Enter
