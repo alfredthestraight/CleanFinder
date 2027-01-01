@@ -1,6 +1,12 @@
 [
   {
     "name": "Convert to 40kbps",
-    "command": "out=\"${in%.m4a}.m4a\"\nafconvert -f m4af -d aac -b 40000 \"$in\" \"$out\""
+    "command": "out=\"${in%.m4a}.m4a\"\nafconvert -f m4af -d aac -b 40000 \"$in\" \"$out\"",
+    "run_in": "background"
+  },
+  {
+    "name": "Create SKILL.md",
+    "command": "touch SKILL.md",
+    "run_in": "background"
   }
 ]

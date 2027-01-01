@@ -10,9 +10,12 @@ from src.shared.vars import conf_manager as conf, logger as logger
 from src.utils.os_utils import get_clipboard_copied_files_paths, extract_filename_from_path, \
     get_all_items_in_path, extract_parent_path_from_path, dir_
 from src.utils.pasting_items import TableWithRadioButtons, PastingManager
+from src.non_ui_components.custom_actions_runner import CustomActionsRunner
+from src.non_ui_components.login_item import update_login_item
 from src.non_ui_components.user_actions import UserActionsManager
 from src.ui_components.ui import ui
-from src.ui_components.misc_widgets.dialogs_and_messages import prompt_message
+from src.ui_components.misc_widgets.dialogs_and_messages import (prompt_message,
+                                                                  QDialogFreeTextButtons)
 
 
 class PastingDelegate:
@@ -114,6 +117,8 @@ class UiWindowManager(QMainWindow):
         self._cut_items_path = ''
         self.historical_actions = UserActionsManager()
         self.pasting_delegate = PastingDelegate(self)
+        self.custom_actions_runner = CustomActionsRunner(
+            self, on_status_changed=self.show_custom_actions_status)
 
         # One folder-tree model for every window's left-pane tree. Each QFileSystemModel runs a
         # background thread (QFileInfoGatherer) that reads directories, and a per-window model
@@ -281,9 +286,16 @@ class UiWindowManager(QMainWindow):
                 t.pandasModel.cut_items = []
 
     def create_new_window(self, root_dir_path: str = SYSTEM_ROOT_DIR,
-                          ydim: int = conf.WINDOW_HEIGHT,
-                          file_explorer_width: int = conf.FILE_EXPLORER_WIDTH,
-                          left_pane_width: int = conf.LEFT_PANE_WIDTH):
+                          ydim: int = None,
+                          file_explorer_width: int = None,
+                          left_pane_width: int = None):
+        # Read now rather than as default arguments, which would keep the sizes the app started
+        # with: a window opened after the last one was closed should have that one's size.
+        ydim = conf.WINDOW_HEIGHT if ydim is None else ydim
+        if file_explorer_width is None:
+            file_explorer_width = conf.FILE_EXPLORER_WIDTH
+        if left_pane_width is None:
+            left_pane_width = conf.LEFT_PANE_WIDTH
         new_ui = ui(encompassing_uis_manager=self,
                     root_dir_path=root_dir_path,
                     height=ydim,
@@ -374,6 +386,7 @@ class UiWindowManager(QMainWindow):
         # SHOW_LEFT_PANE is edited in the same dialog, and applying it is a resize rather
         # than a restyle, so it has to happen here too.
         self.show_or_hide_left_panes()
+        update_login_item(conf.START_AT_LOGIN)
 
     def show_or_hide_left_panes(self):
         # Collapsing to width 0 is what hides it; LEFT_PANE_WIDTH keeps the user's chosen
@@ -391,6 +404,31 @@ class UiWindowManager(QMainWindow):
                 for zipper in table.zipping_threads:
                     zipper.cancel()
 
+    def show_custom_actions_status(self):
+        for w in self.windows:
+            w.show_custom_actions_status(self.custom_actions_runner.status_text)
+
+    def confirm_quit(self) -> bool:
+        """Quitting stops the custom actions still running in the background, so ask first. False
+        means the app should keep running."""
+        if not self.custom_actions_runner.is_running:
+            return True
+        quit_text = 'Stop and quit'
+        dialog = QDialogFreeTextButtons(
+            button_texts=['Keep open', quit_text], title_text='Custom action still running',
+            message_text=self.custom_actions_runner.status_text +
+                         '\n\nQuitting CleanFinder now will stop it before it finishes.')
+        dialog.message.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.exec()
+        return dialog.clicked_button == quit_text
+
+    def stop_background_work(self):
+        """For when the app quits. Not for closing the last window: the app keeps running then,
+        and the pasting threads stopped here cannot be started again."""
+        self.pasting_delegate.safetly_kill_all_threads()
+        self.cancel_zipping_threads(self.windows)
+        self.custom_actions_runner.stop_all()
+
     def on_ui_close(self, ui):
         closed_window_ind = [i for i, w in enumerate(self.windows) if id(w) == id(ui)]
         closed_window = self.windows.pop(closed_window_ind[0])
@@ -398,8 +436,6 @@ class UiWindowManager(QMainWindow):
 
         self.windows = [w for w in self.windows if id(w) != id(ui)]
         if len(self.windows) == 0:
-            self.pasting_delegate.safetly_kill_all_threads()
-            self.cancel_zipping_threads([closed_window])
             conf.save_config_to_file()
             self.save_columns_sorting_scheme_per_path(RESULTS_PATH)
-            print("Bye bye")
+            print("Last window closed")

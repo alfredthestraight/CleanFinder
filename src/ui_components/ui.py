@@ -770,6 +770,8 @@ class ui(QtWidgets.QMainWindow):
     def config_bottom_toolbar_text_and_dims(self):
         set_object_font(self.bottom_label, font_size=int(conf.BOTTOM_TEXT_FONT_SIZE),
                         font_family=conf.TEXT_FONT)
+        set_object_font(self.custom_actions_label, font_size=int(conf.BOTTOM_TEXT_FONT_SIZE),
+                        font_family=conf.TEXT_FONT)
         height = conf.BOTTOM_TEXT_FONT_SIZE
         self.bottom_toolbar.setFixedHeight(height + 12)
 
@@ -820,6 +822,18 @@ class ui(QtWidgets.QMainWindow):
         self.bottom_label.setFixedHeight(conf.BOTTOM_TEXT_FONT_SIZE)
         self.bottom_label.setStyleSheet(conf.BOTTOM_TOOLBAR_TEXT_STYLE)  # Top, Right, Bottom, Left
         self.bottom_toolbar.addWidget(self.bottom_label)
+        # Separate from bottom_label, whose text is replaced on every selection change
+        self.custom_actions_label = QLabel('')
+        self.custom_actions_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.custom_actions_label.setFixedHeight(conf.BOTTOM_TEXT_FONT_SIZE)
+        self.custom_actions_label.setStyleSheet(conf.BOTTOM_TOOLBAR_TEXT_STYLE)
+        self.bottom_toolbar.addWidget(self.custom_actions_label)
+        self.show_custom_actions_status(
+            self.encompassing_uis_manager.custom_actions_runner.status_text)
+
+    def show_custom_actions_status(self, text: str):
+        """Which custom actions are running in the background; empty when none are."""
+        self.custom_actions_label.setText(text)
 
     def reload_keyboard_shortcuts(self):
         for t in self.all_tables():
@@ -1081,6 +1095,8 @@ class ui(QtWidgets.QMainWindow):
         self.bottom_toolbar.setStyleSheet(conf.BOTTOM_TOOLBAR_STYLE)
         self.bottom_label.setMaximumHeight(conf.BOTTOM_TEXT_FONT_SIZE)
         self.bottom_label.setStyleSheet(conf.BOTTOM_TOOLBAR_TEXT_STYLE)  # Top, Right, Bottom, Left
+        self.custom_actions_label.setMaximumHeight(conf.BOTTOM_TEXT_FONT_SIZE)
+        self.custom_actions_label.setStyleSheet(conf.BOTTOM_TOOLBAR_TEXT_STYLE)
 
     def update_structure_in_config(self):
         logger.info("ui.update_structure_in_config")

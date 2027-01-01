@@ -5,6 +5,7 @@
       "FOLDERS_ALWAYS_ABOVE_FILES": "Y",
       "SHOW_HIDDEN_ITEMS": "Y",
       "DUAL_PANE_MODE": "N",
+      "START_AT_LOGIN": "Y",
       "SEARCH_CASE_SENSITIVE": "N",
       "SEARCH_CURRENT_DIR_ONLY": "N",
       "SEARCH_ITEM_TYPE": "all",

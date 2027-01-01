@@ -16,7 +16,7 @@ from src.ui_components.misc_widgets.properties_window import (PropertiesWindowSi
 from src.ui_components.misc_widgets.dialogs_and_messages import QDialogFreeTextButtons, \
     message_box_w_arrow_keys_enabled, prompt_message, prompt_trash_unavailable
 from src.ui_components.misc_widgets.misc_widgets import QFileDialogWithCheckbox
-from src.non_ui_components.custom_actions import (CustomAction, build_script,
+from src.non_ui_components.custom_actions import (CustomAction, RUN_IN_BACKGROUND, build_script,
                                                   custom_actions_store)
 from src.non_ui_components.user_actions import UserAction_RenameItem, UserAction_CreateItem
 from src.shared.locations import DRAGGING_ICON, ICONS_DIR, APPLICATION_DIRECTORIES
@@ -720,9 +720,13 @@ class FileExplorerTable(QTableView):
     def run_custom_action(self, action: CustomAction, item_paths: list[str]):
         logger.info(f"FileExplorerTable.run_custom_action: {action.name}, {item_paths}")
         try:
-            run_script_in_terminal(build_script(action, item_paths, self.path))
+            if action.run_in == RUN_IN_BACKGROUND:
+                self.encompassing_uis_manager.custom_actions_runner.run(
+                    action, item_paths, self.path)
+            else:
+                run_script_in_terminal(build_script(action, item_paths, self.path))
         except (OSError, subprocess.CalledProcessError) as e:
-            prompt_message("Custom action", f"Could not run \"{action.name}\" in the terminal:\n{e}")
+            prompt_message("Custom action", f"Could not run \"{action.name}\":\n{e}")
 
     def edit_custom_actions(self):
         try:

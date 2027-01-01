@@ -1311,6 +1311,15 @@ def _resolve_terminal_app(terminal_app: str = None) -> str:
     return terminal_app
 
 
+def write_temporary_script(script: str, suffix: str = '') -> str:
+    """Writes the script into an executable temporary file, which the caller has to delete."""
+    fd, script_path = tempfile.mkstemp(prefix='cleanfinder_', suffix=suffix)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        f.write(script)
+    os.chmod(script_path, 0o700)
+    return script_path
+
+
 def run_script_in_terminal(script: str, terminal_app: str = None):
     """
     Runs a shell script in a new window of the terminal app (see open_path_in_terminal).
@@ -1320,10 +1329,7 @@ def run_script_in_terminal(script: str, terminal_app: str = None):
     `open` has returned: the script should delete itself (`rm -- "$0"`).
     """
     terminal_app = _resolve_terminal_app(terminal_app) or 'Terminal'
-    fd, script_path = tempfile.mkstemp(prefix='cleanfinder_', suffix='.command')
-    with os.fdopen(fd, 'w', encoding='utf-8') as f:
-        f.write(script)
-    os.chmod(script_path, 0o700)
+    script_path = write_temporary_script(script, suffix='.command')
     logger.info(f"run_script_in_terminal {script_path} with {terminal_app}")
     try:
         subprocess.run(["open", "-a", terminal_app, script_path], check=True)

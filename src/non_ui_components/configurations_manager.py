@@ -287,6 +287,9 @@ class ConfigurationsManager:
         self.SHOW_FAVORITES_TITLE = self.config["SHOW_FAVORITES_TITLE"]
         # Dual-pane mode: two file-explorer panes side by side (applies to new windows)
         self.DUAL_PANE_MODE = self.config.get("DUAL_PANE_MODE", "N")
+        # setdefault rather than get: the config dialog reads the value straight from the dict, so
+        # a config file from before this option needs the key too
+        self.START_AT_LOGIN = self.config.setdefault("START_AT_LOGIN", "Y")
         # The two toggle buttons next to the search box. Written back by the search window every
         # time one is clicked, so the choice carries over to the next search window and the next
         # run of the app.
@@ -331,6 +334,14 @@ class ConfigurationsManager:
             self._DUAL_PANE_MODE = True
         else:
             self._DUAL_PANE_MODE = False
+
+    @property
+    def START_AT_LOGIN(self):
+        return self._START_AT_LOGIN
+
+    @START_AT_LOGIN.setter
+    def START_AT_LOGIN(self, value):
+        self._START_AT_LOGIN = value in ['Y', 'y']
 
     @property
     def SEARCH_CASE_SENSITIVE(self):
@@ -433,6 +444,7 @@ class ConfigurationsManager:
             "FOLDERS_ALWAYS_ABOVE_FILES": "Y",
             "SHOW_HIDDEN_ITEMS": "N",
             "DUAL_PANE_MODE": "N",
+            "START_AT_LOGIN": "Y",
             "SEARCH_CASE_SENSITIVE": "N",
             "SEARCH_CURRENT_DIR_ONLY": "N",
             "SEARCH_ITEM_TYPE": SEARCH_ALL_ITEMS,
@@ -678,7 +690,7 @@ class ConfigurationsManager:
                 pass
         elif att in ['FILE_EXPLORER_SHOW_ROW_NUMBERS', 'FILE_EXPLORER_ALTERNATING_ROW_COLORS',
                      'FOLDERS_ALWAYS_ABOVE_FILES', 'SHOW_HIDDEN_ITEMS', 'SHOW_FAVORITES_TITLE',
-                     'DUAL_PANE_MODE', 'SHOW_LEFT_PANE',
+                     'DUAL_PANE_MODE', 'SHOW_LEFT_PANE', 'START_AT_LOGIN',
                      'SEARCH_CASE_SENSITIVE', 'SEARCH_CURRENT_DIR_ONLY']:
             if new_att_value not in ['Y', 'y', 'N', 'n']:
                 pass
@@ -760,6 +772,7 @@ class ConfigurationsManager:
             {"config_keys_path": ["DEFAULT_PATH"], "display_text": "Default path when opening new window"},
             {"config_keys_path": ["DATE_FORMAT"], "display_text": "Date format"},
             {"config_keys_path": ["DEFAULT_TERMINAL_APP"], "display_text": "Default terminal app"},
+            {"config_keys_path": ["START_AT_LOGIN"], "display_text": "Start at login, without opening a window (Y/N)"},
             {"config_keys_path": ["SHOW_HIDDEN_ITEMS"], "display_text": "Show hidden items"},
             {"config_keys_path": ["NEW_FOLDER_NAME_TEMPLATE"], "display_text": "New folder name template"},
             {"config_keys_path": ["MULTISELECT_MODIFIER"], "display_text": "Multiselect modifier key (command / control / option / shift)"},

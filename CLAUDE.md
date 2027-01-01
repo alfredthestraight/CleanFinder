@@ -95,7 +95,15 @@ UI widget (e.g. `FileExplorerTable` context menu) → calls into `UiWindowManage
 
 ### Custom actions
 
-The context menu's "Custom actions" submenu lists user-defined commands from `resources/custom_actions.json` (a list of `{"name", "command"}`; separate from `config.json`, which the app rewrites from memory; bundled into the `.app`, so a rebuild replaces the installed copy with the repo's). `src/non_ui_components/custom_actions.py` holds the store (re-reads the file only when it changed; an invalid file keeps the last valid actions) and `build_script`, which wraps the command in a zsh loop with each selected item's full path in `$in`. `os_utils.run_script_in_terminal` opens that script, as a temporary `.command` file, in `conf.DEFAULT_TERMINAL_APP`.
+The context menu's "Custom actions" submenu lists user-defined commands from `resources/custom_actions.json` (a list of `{"name", "command", "run_in"}`; separate from `config.json`, which the app rewrites from memory; bundled into the `.app`, so a rebuild replaces the installed copy with the repo's). `src/non_ui_components/custom_actions.py` holds the store (re-reads the file only when it changed; an invalid file keeps the last valid actions) and `build_script`, which wraps the command in a zsh loop with each selected item's full path in `$in`. `os_utils.run_script_in_terminal` opens that script, as a temporary `.command` file, in `conf.DEFAULT_TERMINAL_APP`.
+
+With `"run_in": "background"` (default `"terminal"`) no window opens: `CustomActionsRunner` (`custom_actions_runner.py`, owned by `UiWindowManager`) runs the `build_background_script` version, shows "Running: ..." in every window's bottom bar, logs the output, and shows a message only on failure. Quitting while one runs asks first (`UiWindowManager.confirm_quit`) and then stops it.
+
+### Running without windows, and starting at login
+
+Closing the last window does not quit the app, so that the next window opens without the start-up time (`CleanFinderApplication.set_manager`, `src/non_ui_components/app.py`); Cmd+Q quits. Closing it still saves the config, but work that should stop only on quit belongs in `UiWindowManager.stop_background_work` (`aboutToQuit`), not `on_ui_close`. A click on the Dock icon arrives as `applicationStateChanged(Active)` and opens a window if there is none. Since the app rarely restarts, a hand edit of `config.json` needs a Cmd+Q first.
+
+`START_AT_LOGIN` (Y/N, default Y) is applied by `src/non_ui_components/login_item.py`, which writes or deletes `~/Library/LaunchAgents/com.cleanfinder.app.login.plist`, only when run from an app in an Applications folder. It starts the app with `--background`, which opens no window.
 
 ## Gotchas
 

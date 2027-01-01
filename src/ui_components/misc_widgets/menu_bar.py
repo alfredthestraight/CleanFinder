@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt, QEvent, QPointF, QDir
 from PySide6.QtGui import QIcon, QAction, QFontDatabase, QPixmap, QPainter, QPolygonF
 
 from src.data_models import SimplePandasModel2
+from src.non_ui_components.login_item import update_login_item
 from src.shared.locations import ICONS_DIR, SYSTEM_DEFAULT_ICONS_DIR
 from src.shared.vars import conf_manager as conf
 from src.utils.utils import get_full_icon_path, is_legal_key_sequence
@@ -576,6 +577,7 @@ class MebuBarManager(QMainWindow):
         reply = msg_box.exec()
         if reply == 1:   # OK
             conf.revert_back_to_default_config()
+            update_login_item(conf.START_AT_LOGIN)
         self.styles_window.close()
 
     def update_styles_in_configure_file(self, styles_df: pd.DataFrame):
